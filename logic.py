@@ -1,7 +1,7 @@
 import cmath
 
 from models import *
-from models import WrapStr
+from util import safe_pop
 
 # =============================================================================
 # State
@@ -50,16 +50,16 @@ def evaluate(tokens: Tokens):
             case "1":
                 stack.append(1.0)
             case "exp":
-                stack.append(_safe_exp(stack.pop()))
+                stack.append(_safe_exp(safe_pop(stack)))
             case "ln":
-                stack.append(_safe_ln(stack.pop()))
+                stack.append(_safe_ln(safe_pop(stack)))
             case "-":
-                right = stack.pop()
-                left = stack.pop()
+                right = safe_pop(stack)
+                left = safe_pop(stack)
                 stack.append(left - right)
             case "eml":
-                y = stack.pop()
-                x = stack.pop()
+                y = safe_pop(stack)
+                x = safe_pop(stack)
                 stack.append(_safe_exp(x) - _safe_ln(y))
             case _:
                 raise ValueError(f"unknown token: {token}")
@@ -94,31 +94,26 @@ def _safe_exp(z: complex) -> complex:
 def rpn_to_conventional(tokens: Tokens) -> str:
     stack: list[WrapStr | str] = []
 
-    def val():
-        if len(stack) == 0:
-            raise ValueError("Incomplete expression")
-        return stack.pop()
-
     for token in tokens:
         match token:
             case "1":
                 stack.append("1")
 
             case "exp":
-                stack.append(f"e^({val()})")
+                stack.append(f"e^({safe_pop(stack)})")
 
             case "ln":
-                stack.append(f"ln({val()})")
+                stack.append(f"ln({safe_pop(stack)})")
 
             case "-":
-                right = val()
-                left: str = val()
+                right = safe_pop(stack)
+                left: str = safe_pop(stack)
                 right_str: str = f"({right})" if isinstance(right, WrapStr) else right
                 stack.append(WrapStr(f"{left} - {right_str}"))
 
             case "eml":
-                y: str = val()
-                x: str = val()
+                y: str = safe_pop(stack)
+                x: str = safe_pop(stack)
                 stack.append(f"eml({x}, {y})")
 
             case _:
