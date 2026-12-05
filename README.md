@@ -40,6 +40,21 @@ or `Incomplete Expression` if the tokens don't form one expression.
 Operands are an `int`, a `Fraction`, a constant (`"e"`, `"i"`, `"pi"`,
 `"phi"`) or `None`, which means the current expression.
 
+A session in `python -i repl.py`:
+
+```text
+>>> two.one()
+1
+>>> two.one()
+1 1
+>>> two.eml()
+1 1 eml
+>>> two.display(True)
+eml(1, 1)
+>>> two.compute()
+2.718281828459045
+```
+
 ## Supported
 
 | Kind | Methods |
