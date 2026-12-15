@@ -67,8 +67,9 @@ def evaluate(tokens: Tokens):
     if len(stack) != 1:
         raise ValueError("incomplete expression")
 
-    if cmath.isclose(stack[0].imag, 0, abs_tol=1e-9) or not cmath.isfinite(stack[0]):
-        return stack[0].real
+    z = stack[0]
+    if not cmath.isfinite(z) or cmath.isclose(z, z.real, abs_tol=1e-9):
+        return z.real
     else:
         raise ValueError("result is complex!!!!!")
 
