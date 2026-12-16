@@ -2,6 +2,7 @@ import cmath
 
 from models import *
 from tree import *
+from tree import Eml, Minus
 from util import safe_pop
 
 # =============================================================================
@@ -37,6 +38,63 @@ def _ln(a: Tokens):
 
 def zero():
     return _ln(ONE)
+
+
+# =============================================================================
+# Primitive Nodes (go through the active key set)
+# =============================================================================
+
+
+def _minus_node(a: Node, b: Node) -> Node:
+    if keys == FOUR:
+        return Minus(a, b)
+
+    return Eml(_ln_node(a), _exp_node(b))
+
+
+def _exp_node(a: Node) -> Node:
+    if keys == FOUR:
+        return Exp(a)
+
+    return Eml(a, One())
+
+
+def _ln_node(a: Node) -> Node:
+    if keys == FOUR:
+        return Ln(a)
+
+    return Eml(One(), Eml(Eml(One(), a), One()))
+
+
+def _as_minus(node: Node):
+    match node:
+        case Minus(a, b):
+            return a, b
+
+        case Eml(a, b):
+            if (x := _as_ln(a)) and (y := _as_exp(b)):
+                return x, y
+
+        case _:
+            return None
+
+
+def _as_ln(node: Node):
+    match node:
+        case Ln(a) | Eml(One(), Eml(Eml(One(), a), One())):
+            return a
+
+        case _:
+            return None
+
+
+def _as_exp(node: Node):
+    match node:
+        case Exp(a) | Eml(a, One()):
+            return a
+
+        case _:
+            return None
 
 
 # =============================================================================
@@ -425,11 +483,11 @@ def _diff_tree(node: Node) -> Node:
             return One()
 
         case One():
-            return Ln(One())
+            return _ln_node(One())
 
         case Exp(u):
             du = _diff_tree(u)
-            return _mul_nodes(du, Exp(u))
+            return _mul_nodes(du, _exp_node(u))
 
         case Ln(u):
             du = _diff_tree(u)
@@ -443,7 +501,7 @@ def _diff_tree(node: Node) -> Node:
         case Eml(u, v):
             du = _diff_tree(u)
             dv = _diff_tree(v)
-            return _minus_nodes(_mul_nodes(du, Exp(u)), _div_nodes(dv, v))
+            return _minus_nodes(_mul_nodes(du, _exp_node(u)), _div_nodes(dv, v))
 
         case _:
             raise ValueError(f"unknown node: {node}")
@@ -467,48 +525,72 @@ def _minus_nodes(a: Node, b: Node) -> Node:
     if _is_zero(b):
         return a
 
-    if _is_zero(a):
-        match b:
-            case Minus(Ln(One()), c):
-                return c
-            case _:
-                pass
+    if _is_zero(a) and (parts := _as_minus(b)):
+        c, d = parts
+        if _is_zero(c):
+            return d
 
-    return Minus(a, b)
+    return _minus_node(a, b)
 
 
 def _mul_nodes(a: Node, b: Node) -> Node:
     if _is_zero(a) or _is_zero(b):
-        return Ln(One())
+        return _ln_node(One())
 
     return _op_nodes(multiply, a, b)
 
 
 def _div_nodes(a: Node, b: Node) -> Node:
     if _is_zero(a):
-        return Ln(One())
+        return _ln_node(One())
     return _op_nodes(divide, a, b)
 
 
 def _diff_by_rule(node: Node):
-    match node:
-        case Exp(Minus(Ln(u), Minus(Ln(One()), Ln(v)))):
-            a = _mul_nodes(_diff_tree(u), v)
-            b = _mul_nodes(u, _diff_tree(v))
-            return _add_nodes(a, b)
+    if (parts := _as_product(node)) is not None:
+        u, v = parts
+        a = _mul_nodes(_diff_tree(u), v)
+        b = _mul_nodes(u, _diff_tree(v))
+        return _add_nodes(a, b)
 
-        case Exp(Minus(Ln(u), Ln(v))):
-            a = _mul_nodes(_diff_tree(u), v)
-            b = _mul_nodes(u, _diff_tree(v))
-            return _div_nodes(_minus_nodes(a, b), _mul_nodes(v, v))
+    if (parts := _as_quotient(node)) is not None:
+        u, v = parts
+        a = _mul_nodes(_diff_tree(u), v)
+        b = _mul_nodes(u, _diff_tree(v))
+        return _div_nodes(_minus_nodes(a, b), _mul_nodes(v, v))
 
-        case _:
-            return None
+
+def _as_product(node: Node):
+    if (root := _as_exp(node)) is None:
+        return None
+
+    if (parts := _as_minus(root)) is None:
+        return None
+
+    left, right = parts
+    if (u := _as_ln(left)) is None:
+        return None
+
+    if (parts := _as_minus(right)) is None:
+        return None
+
+    left, right = parts
+
+    if _is_zero(left) and (v := _as_ln(right)):
+        return u, v
+
+
+def _as_quotient(node: Node):
+    if (root := _as_exp(node)) is None:
+        return None
+
+    if (parts := _as_minus(root)) is None:
+        return None
+
+    left, right = parts
+    if (u := _as_ln(left)) and (v := _as_ln(right)):
+        return u, v
 
 
 def _is_zero(node: Node):
-    match node:
-        case Ln(One()):
-            return True
-        case _:
-            return False
+    return isinstance(_as_ln(node), One)
