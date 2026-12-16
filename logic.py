@@ -417,6 +417,9 @@ def differentiate(tokens: Tokens):
 
 
 def _diff_tree(node: Node) -> Node:
+    if (d := _diff_by_rule(node)) is not None:
+        return d
+
     match node:
         case Var():
             return One()
@@ -426,11 +429,11 @@ def _diff_tree(node: Node) -> Node:
 
         case Exp(u):
             du = _diff_tree(u)
-            return mul_nodes(du, Exp(u))
+            return _mul_nodes(du, Exp(u))
 
         case Ln(u):
             du = _diff_tree(u)
-            return div_nodes(du, u)
+            return _div_nodes(du, u)
 
         case Minus(u, v):
             du = _diff_tree(u)
@@ -440,21 +443,41 @@ def _diff_tree(node: Node) -> Node:
         case Eml(u, v):
             du = _diff_tree(u)
             dv = _diff_tree(v)
-            return Minus(mul_nodes(du, Exp(u)), div_nodes(dv, v))
+            return Minus(_mul_nodes(du, Exp(u)), _div_nodes(dv, v))
 
         case _:
             raise ValueError(f"unknown node: {node}")
 
 
-def mul_nodes(a: Node, b: Node) -> Node:
+def _op_nodes(op: Callable[[Tokens, Tokens], Tokens], a: Node, b: Node):
     tokens_a = tree_to_tokens(a)
     tokens_b = tree_to_tokens(b)
+    return tokens_to_tree(op(tokens_a, tokens_b))
 
-    return tokens_to_tree(multiply(tokens_a, tokens_b))
+
+def _mul_nodes(a: Node, b: Node) -> Node:
+    return _op_nodes(multiply, a, b)
 
 
-def div_nodes(a: Node, b: Node) -> Node:
-    tokens_a = tree_to_tokens(a)
-    tokens_b = tree_to_tokens(b)
+def _div_nodes(a: Node, b: Node) -> Node:
+    return _op_nodes(divide, a, b)
 
-    return tokens_to_tree(divide(tokens_a, tokens_b))
+
+def _add_nodes(a: Node, b: Node) -> Node:
+    return _op_nodes(add, a, b)
+
+
+def _diff_by_rule(node: Node):
+    match node:
+        case Exp(Minus(Ln(u), Minus(Ln(One()), Ln(v)))):
+            a = _mul_nodes(_diff_tree(u), v)
+            b = _mul_nodes(u, _diff_tree(v))
+            return _add_nodes(a, b)
+
+        case Exp(Minus(Ln(u), Ln(v))):
+            a = _mul_nodes(_diff_tree(u), v)
+            b = _mul_nodes(u, _diff_tree(v))
+            return _div_nodes(Minus(a, b), _mul_nodes(v, v))
+
+        case _:
+            return None
