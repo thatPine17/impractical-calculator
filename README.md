@@ -1,6 +1,7 @@
 # impractical-calculator
 
-Scientific calculator built from a minimal key set, after the Numberphile video
+Scientific calculator built from a minimal key set. It also does calculus. Based
+on the Numberphile video
 [A Two-Button Scientific Calculator](https://www.youtube.com/watch?v=LxVW3b8jVdE)
 and the paper
 [All elementary functions from a single binary operator](https://arxiv.org/abs/2603.21852)
@@ -41,11 +42,22 @@ Needs Python 3.12 or newer, no other packages.
 `python -i repl.py` opens a session with `four` (four-key), `two` (two-key),
 `Fraction` and the `logic` module (as `lg`) ready.
 
+`"x"` is a variable. `diff()` replaces the expression with its derivative, and
+`diff(x=...)` returns the derivative at a point and leaves the expression alone.
+
+```python
+calc.clear()
+calc.trig("sin", "x")
+calc.compute(x=1)  # 0.8414709848078964
+calc.diff(x=1)     # 0.5403023058681398, cos(1)
+calc.diff()        # the expression is now cos(x), in 224 tokens
+```
+
 `display()` prints the expression after every key press or operation.
 `display(True)` prints it in conventional notation instead (`e^(ln(1) - 1)`),
 or `Incomplete Expression` if the tokens don't form one expression.
 Operands are an `int`, a `Fraction`, a constant (`"e"`, `"i"`, `"pi"`,
-`"phi"`) or `None`, which means the current expression.
+`"phi"`), `"x"`, or `None`, which means the current expression.
 
 A session in `python -i repl.py`:
 
@@ -64,17 +76,18 @@ eml(1, 1)
 
 ## Supported
 
-| Kind | Methods |
-|---|---|
-| Keys (four-key) | `one`, `exp`, `ln`, `minus` |
-| Keys (two-key) | `one`, `eml` |
-| Arithmetic | `add`, `subtract`, `times`, `divide`, `pow`, `log_n` |
-| Algebraic | `neg`, `half`, `inv`, `sqr`, `sqrt`, `abs`, `max`, `min`, `avg`, `hypot` |
-| Trig | `trig("sin" \| "cos" \| "tan" \| "sec" \| "csc" \| "cot", x)` |
-| Hyperbolic | `trig_h("sinh" \| "cosh" \| "tanh" \| "sech" \| "csch" \| "coth", x)` |
-| Inverse trig | `a_trig("asin" \| "acos" \| "atan" \| "asec" \| "acsc" \| "acot", x)` |
+| Kind               | Methods                                                                       |
+| ------------------ | ----------------------------------------------------------------------------- |
+| Keys (four-key)    | `one`, `exp`, `ln`, `minus`                                                   |
+| Keys (two-key)     | `one`, `eml`                                                                  |
+| Arithmetic         | `add`, `subtract`, `times`, `divide`, `pow`, `log_n`                          |
+| Algebraic          | `neg`, `half`, `inv`, `sqr`, `sqrt`, `abs`, `max`, `min`, `avg`, `hypot`      |
+| Trig               | `trig("sin" \| "cos" \| "tan" \| "sec" \| "csc" \| "cot", x)`                 |
+| Hyperbolic         | `trig_h("sinh" \| "cosh" \| "tanh" \| "sech" \| "csch" \| "coth", x)`         |
+| Inverse trig       | `a_trig("asin" \| "acos" \| "atan" \| "asec" \| "acsc" \| "acot", x)`         |
 | Inverse hyperbolic | `a_trig_h("asinh" \| "acosh" \| "atanh" \| "asech" \| "acsch" \| "acoth", x)` |
-| Other | `sigmoid`, `compute`, `clear`, `display` |
+| Calculus           | `diff`, `diff(x=...)`                                                         |
+| Other              | `sigmoid`, `compute`, `clear`, `display`                                      |
 
 ## How it works
 
@@ -99,6 +112,9 @@ eml(1, 1)
 - Evaluation uses `cmath`. Intermediate values can be complex or infinite. A
   final result with an imaginary part raises `ValueError`; `inf` and `nan` are
   returned as they are.
+- Differentiation (`calculus.py`) only knows how to differentiate `exp`, `ln` and
+  `-`. It applies the product and quotient rules when it recognises a product or
+  a quotient.
 - The math was derived by me, then checked and verified against the paper's
   derivations.
 
@@ -127,14 +143,43 @@ eml(1, 1)
   calculator. The four-key one is correct.
 - On the two-key calculator, `x - y` is really `x - ln(exp(y))`, and that only
   equals `x - y` when the imaginary part of `y` is between -pi and pi. Outside
-  that range the answer is off by a multiple of 2*pi*i. Real numbers never hit
-  this, but trig does, so the derivations avoid subtracting large imaginary
-  values (`atan` uses `i +- x`, not `1 +- ix`). No real input I tried leaves
-  that range, but that is from testing, not a proof. The paper only claims
-  real inputs and real results, so complex operands are not supported.
+  that range the answer is off by a multiple of 2*pi*i. This is the bug at the
+  top. The derivations avoid it where they can (`atan` uses `i +- x`, not
+  `1 +- ix`), but a large enough expression can still hit it with real inputs
+  and give a wrong or complex answer. The second derivative of `sin(x)` does.
 - Derivations read a module-level active key set (`logic.keys`), set by each
   calculator through `set_keys` when it builds or reads an expression. Calling
   a `logic` function directly uses whichever calculator ran last.
+
+### The two-button calculator
+
+`ln(-1) * -ln(-1)` is `(i*pi) * (-i*pi)`, which is pi squared.
+
+```python
+>>> import logic as lg
+>>> from models import EML
+>>> lg.set_keys(EML)
+>>> z = lg._ln(lg.neg(lg.ONE))
+>>> lg.evaluate(lg.multiply(z, lg.neg(z)))
+-9.869604401089363
+```
+
+So for some reason, under eml, `ln(-1)` is equal to its negative. It was
+discovered completely by accident. After I had gotten differentiation working, I
+was having an issue with the second derivative of `sin(x)` evaluating as complex.
+Further investigation led me down this rabbit hole.
+
+I'm not a mathematician, just a programmer, but as I understand it, `e^(i*x)` is
+periodic: it repeats every `2*pi`. Which means that `e^(i*pi) = e^(-i*pi) = -1`.
+So `ln(-1)` doesn't know which one to pick. Throughout all of the derivations I'd
+been using the principal branch, but I guess that breaks here.
+
+It turns out I had rediscovered the main problem with the paper. The author
+mentions the wrong sign of `ln(-1)` in section 4.1, and
+[two](https://github.com/tomdif/eml-lean)
+[groups](https://github.com/nasqret/eml-formalization) formalising the paper in
+Lean ran into the same branch cut. It can be worked around for a given
+expression, but not for all of them at once, so I haven't fixed it.
 
 ## Structure
 
@@ -143,6 +188,7 @@ models.py        types, Keys, the FOUR and EML key sets
 tree.py          expression tree (One, Exp, Ln, Minus, Eml), tokens <-> tree
 util.py          safe_pop, shared by the evaluator, parser and tree
 logic.py         active key set, derivations, evaluator
+calculus.py      symbolic differentiation
 calculators.py   FourKeyCalculator, EMLCalculator
 repl.py          interactive session with both calculators ready
 ```
