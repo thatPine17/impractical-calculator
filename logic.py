@@ -466,12 +466,21 @@ def _add_nodes(a: Node, b: Node) -> Node:
 def _minus_nodes(a: Node, b: Node) -> Node:
     if _is_zero(b):
         return a
+
+    if _is_zero(a):
+        match b:
+            case Minus(Ln(One()), c):
+                return c
+            case _:
+                pass
+
     return Minus(a, b)
 
 
 def _mul_nodes(a: Node, b: Node) -> Node:
     if _is_zero(a) or _is_zero(b):
         return Ln(One())
+
     return _op_nodes(multiply, a, b)
 
 
