@@ -1,6 +1,7 @@
 import cmath
 
 from models import *
+from tree import *
 from util import safe_pop
 
 # =============================================================================
@@ -408,41 +409,52 @@ def arc_tan_h(theta: Tokens):
 
 
 def differentiate(tokens: Tokens):
-    stack: list[tuple[Tokens, Tokens]] = []
-    for token in tokens:
-        match token:
-            case "x":
-                stack.append((["x"], ONE))
+    tree = tokens_to_tree(tokens)
 
-            case "1":
-                stack.append((ONE, zero()))
+    diff = _diff_tree(tree)
 
-            case "exp":
-                u, du = stack.pop()
-                stack.append((_exp(u), multiply(du, _exp(u))))
+    return tree_to_tokens(diff)
 
-            case "ln":
-                u, du = stack.pop()
-                stack.append((_ln(u), divide(du, u)))
 
-            case "-":
-                v, dv = stack.pop()
-                u, du = stack.pop()
-                stack.append((minus(u, v), minus(du, dv)))
+def _diff_tree(node: Node) -> Node:
+    match node:
+        case Var():
+            return One()
 
-            case "eml":
-                v, dv = stack.pop()
-                u, du = stack.pop()
-                stack.append(
-                    (
-                        minus(_exp(u), _ln(v)),
-                        minus(multiply(du, _exp(u)), divide(dv, v)),
-                    )
-                )
-            case _:
-                raise ValueError(f"unknown token: {token}")
+        case One():
+            return Minus(One(), One())
 
-    if len(stack) != 1:
-        raise ValueError("Incomplete expression")
+        case Exp(u):
+            du = _diff_tree(u)
+            return mul_nodes(du, Exp(u))
 
-    return stack[0][1]
+        case Ln(u):
+            du = _diff_tree(u)
+            return div_nodes(du, u)
+
+        case Minus(u, v):
+            du = _diff_tree(u)
+            dv = _diff_tree(v)
+            return Minus(du, dv)
+
+        case Eml(u, v):
+            du = _diff_tree(u)
+            dv = _diff_tree(v)
+            return Minus(mul_nodes(du, Exp(u)), div_nodes(dv, v))
+
+        case _:
+            raise ValueError(f"unknown node: {node}")
+
+
+def mul_nodes(a: Node, b: Node) -> Node:
+    tokens_a = tree_to_tokens(a)
+    tokens_b = tree_to_tokens(b)
+
+    return tokens_to_tree(multiply(tokens_a, tokens_b))
+
+
+def div_nodes(a: Node, b: Node) -> Node:
+    tokens_a = tree_to_tokens(a)
+    tokens_b = tree_to_tokens(b)
+
+    return tokens_to_tree(divide(tokens_a, tokens_b))
