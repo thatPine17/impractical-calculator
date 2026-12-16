@@ -400,3 +400,49 @@ def arc_tan_h(theta: Tokens):
         ),
         number(2),
     )
+
+
+# =============================================================================
+# Calculus
+# =============================================================================
+
+
+def differentiate(tokens: Tokens):
+    stack: list[tuple[Tokens, Tokens]] = []
+    for token in tokens:
+        match token:
+            case "x":
+                stack.append((["x"], ONE))
+
+            case "1":
+                stack.append((ONE, zero()))
+
+            case "exp":
+                u, du = stack.pop()
+                stack.append((_exp(u), multiply(du, _exp(u))))
+
+            case "ln":
+                u, du = stack.pop()
+                stack.append((_ln(u), divide(du, u)))
+
+            case "-":
+                v, dv = stack.pop()
+                u, du = stack.pop()
+                stack.append((minus(u, v), minus(du, dv)))
+
+            case "eml":
+                v, dv = stack.pop()
+                u, du = stack.pop()
+                stack.append(
+                    (
+                        minus(_exp(u), _ln(v)),
+                        minus(multiply(du, _exp(u)), divide(dv, v)),
+                    )
+                )
+            case _:
+                raise ValueError(f"unknown token: {token}")
+
+    if len(stack) != 1:
+        raise ValueError("Incomplete expression")
+
+    return stack[0][1]
