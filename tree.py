@@ -17,6 +17,15 @@ class Node(ABC):
 
 
 @dataclass(frozen=True, slots=True)
+class Var(Node):
+    token: ClassVar[str] = "x"
+
+    @property
+    def children(self):
+        return ()
+
+
+@dataclass(frozen=True, slots=True)
 class One(Node):
     token: ClassVar[str] = "1"
 
@@ -72,6 +81,8 @@ def tokens_to_tree(tokens: Tokens) -> Node:
 
     for token in tokens:
         match token:
+            case "x":
+                stack.append(Var())
             case "1":
                 stack.append(One())
             case "exp":

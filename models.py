@@ -8,7 +8,7 @@ from typing import Literal
 # =============================================================================
 
 
-type Operand = Constant | Fraction | int | None
+type Operand = Literal["x"] | Constant | Fraction | int | None
 type Tokens = list[str]
 type Constant = Literal["pi", "i", "e", "phi"]
 type Trig = Literal["sin", "cos", "tan", "sec", "csc", "cot"]

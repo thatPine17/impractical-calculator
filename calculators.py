@@ -160,8 +160,8 @@ class _Calculator(ABC):
                 raise ValueError("not a valid inverse hyperbolic trig function")
 
     # compute and display
-    def compute(self):
-        return lg.evaluate(self.expression)
+    def compute(self, x: float | None = None):
+        return lg.evaluate(self.expression, x)
 
     def clear(self):
         self._tokens = []
@@ -205,6 +205,8 @@ class _Calculator(ABC):
                     if value.denominator != 1
                     else lg.number(value.numerator)
                 )
+            case "x":
+                return ["x"]
             case str():
                 return lg.constant(value)
             case _:

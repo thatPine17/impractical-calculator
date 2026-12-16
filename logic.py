@@ -43,10 +43,17 @@ def zero():
 # =============================================================================
 
 
-def evaluate(tokens: Tokens):
+def evaluate(tokens: Tokens, var: float | None = None):
     stack: list[complex] = []
     for token in tokens:
         match token:
+            case "x":
+                if var is None:
+                    raise ValueError(
+                        "a variable was used, you need to substitute it in"
+                    )
+                stack.append(var)
+
             case "1":
                 stack.append(1.0)
             case "exp":
@@ -97,6 +104,9 @@ def rpn_to_conventional(tokens: Tokens) -> str:
 
     for token in tokens:
         match token:
+            case "x":
+                stack.append("x")
+
             case "1":
                 stack.append("1")
 
