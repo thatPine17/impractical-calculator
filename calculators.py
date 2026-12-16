@@ -163,8 +163,10 @@ class _Calculator(ABC):
     def compute(self, x: float | None = None):
         return lg.evaluate(self.expression, x)
 
-    def diff(self):
+    def diff(self, x: float | None = None):
         self._assign(lg.differentiate(self.expression))
+        if x is not None:
+            self.compute(x)
 
     def clear(self):
         self._tokens = []

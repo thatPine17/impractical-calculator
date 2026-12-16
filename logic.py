@@ -425,7 +425,7 @@ def _diff_tree(node: Node) -> Node:
             return One()
 
         case One():
-            return Minus(One(), One())
+            return Ln(One())
 
         case Exp(u):
             du = _diff_tree(u)
@@ -438,12 +438,12 @@ def _diff_tree(node: Node) -> Node:
         case Minus(u, v):
             du = _diff_tree(u)
             dv = _diff_tree(v)
-            return Minus(du, dv)
+            return _minus_nodes(du, dv)
 
         case Eml(u, v):
             du = _diff_tree(u)
             dv = _diff_tree(v)
-            return Minus(_mul_nodes(du, Exp(u)), _div_nodes(dv, v))
+            return _minus_nodes(_mul_nodes(du, Exp(u)), _div_nodes(dv, v))
 
         case _:
             raise ValueError(f"unknown node: {node}")
@@ -455,16 +455,30 @@ def _op_nodes(op: Callable[[Tokens, Tokens], Tokens], a: Node, b: Node):
     return tokens_to_tree(op(tokens_a, tokens_b))
 
 
+def _add_nodes(a: Node, b: Node) -> Node:
+    if _is_zero(a):
+        return b
+    if _is_zero(b):
+        return a
+    return _op_nodes(add, a, b)
+
+
+def _minus_nodes(a: Node, b: Node) -> Node:
+    if _is_zero(b):
+        return a
+    return Minus(a, b)
+
+
 def _mul_nodes(a: Node, b: Node) -> Node:
+    if _is_zero(a) or _is_zero(b):
+        return Ln(One())
     return _op_nodes(multiply, a, b)
 
 
 def _div_nodes(a: Node, b: Node) -> Node:
+    if _is_zero(a):
+        return Ln(One())
     return _op_nodes(divide, a, b)
-
-
-def _add_nodes(a: Node, b: Node) -> Node:
-    return _op_nodes(add, a, b)
 
 
 def _diff_by_rule(node: Node):
@@ -477,7 +491,15 @@ def _diff_by_rule(node: Node):
         case Exp(Minus(Ln(u), Ln(v))):
             a = _mul_nodes(_diff_tree(u), v)
             b = _mul_nodes(u, _diff_tree(v))
-            return _div_nodes(Minus(a, b), _mul_nodes(v, v))
+            return _div_nodes(_minus_nodes(a, b), _mul_nodes(v, v))
 
         case _:
             return None
+
+
+def _is_zero(node: Node):
+    match node:
+        case Ln(One()):
+            return True
+        case _:
+            return False
