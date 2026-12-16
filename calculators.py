@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from fractions import Fraction
 
+import calculus
 import logic as lg
 from logic import ONE, divide
 from models import EML, FOUR, InvTrig, InvTrigH, Keys, Operand, Tokens, Trig, TrigH
@@ -164,7 +165,7 @@ class _Calculator(ABC):
         return lg.evaluate(self.expression, x)
 
     def diff(self, x: float | None = None):
-        self._assign(lg.differentiate(self.expression))
+        self._assign(calculus.differentiate(self.expression))
         if x is not None:
             self.compute(x)
 
