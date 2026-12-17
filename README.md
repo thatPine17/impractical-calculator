@@ -53,6 +53,18 @@ calc.diff(x=1)     # 0.5403023058681398, cos(1)
 calc.diff()        # the expression is now cos(x), in 224 tokens
 ```
 
+`integrate()` replaces the expression with an antiderivative, and
+`integrate(start, end)` returns the definite integral and leaves the expression
+alone. It raises `ValueError` if it doesn't know the integral.
+
+```python
+calc.clear()
+calc.trig_h("sinh", "x")
+calc.integrate(0, 1)  # 0.5430806348152437, cosh(1) - cosh(0)
+calc.integrate()      # the expression is now cosh(x)
+calc.compute(x=1)     # 1.5430806348152437
+```
+
 `display()` prints the expression after every key press or operation.
 `display(True)` prints it in conventional notation instead (`e^(ln(1) - 1)`),
 or `Incomplete Expression` if the tokens don't form one expression.
@@ -86,7 +98,7 @@ eml(1, 1)
 | Hyperbolic         | `trig_h("sinh" \| "cosh" \| "tanh" \| "sech" \| "csch" \| "coth", x)`         |
 | Inverse trig       | `a_trig("asin" \| "acos" \| "atan" \| "asec" \| "acsc" \| "acot", x)`         |
 | Inverse hyperbolic | `a_trig_h("asinh" \| "acosh" \| "atanh" \| "asech" \| "acsch" \| "acoth", x)` |
-| Calculus           | `diff`, `diff(x=...)`                                                         |
+| Calculus           | `diff`, `diff(x=...)`, `integrate`, `integrate(start, end)`                   |
 | Other              | `sigmoid`, `compute`, `clear`, `display`                                      |
 
 ## How it works
@@ -115,6 +127,10 @@ eml(1, 1)
 - Differentiation (`calculus.py`) only knows how to differentiate `exp`, `ln` and
   `-`. It applies the product and quotient rules when it recognises a product or
   a quotient.
+- Integration works by trying a few rules on the tree: constants, constant
+  multiples, subtraction, `e^u` and `ln u` where `u` is linear, and
+  u-substitution for `a * e^u` where `a` is a constant multiple of `u'`. Every
+  integral in the tests is checked by differentiating the answer back.
 - The math was derived by me, then checked and verified against the paper's
   derivations.
 
@@ -147,6 +163,10 @@ eml(1, 1)
   top. The derivations avoid it where they can (`atan` uses `i +- x`, not
   `1 +- ix`), but a large enough expression can still hit it with real inputs
   and give a wrong or complex answer.
+- Integration is partial. There is no integration by parts, no `1/x`, and
+  u-substitution only looks for `e^u`, so something like `x * e^x` raises
+  `Unknown integral`. Some integrals, like `e^(x^2)`, have no elementary answer
+  at all.
 - Derivations read a module-level active key set (`logic.keys`), set by each
   calculator through `set_keys` when it builds or reads an expression. Calling
   a `logic` function directly uses whichever calculator ran last.
@@ -196,7 +216,7 @@ models.py        types, Keys, the FOUR and EML key sets
 tree.py          expression tree (One, Exp, Ln, Minus, Eml), tokens <-> tree
 util.py          safe_pop, shared by the evaluator, parser and tree
 logic.py         active key set, derivations, evaluator
-calculus.py      symbolic differentiation
+calculus.py      symbolic differentiation and integration
 calculators.py   FourKeyCalculator, EMLCalculator
 repl.py          interactive session with both calculators ready
 ```
