@@ -132,9 +132,12 @@ def _integrate_tree(node: Node) -> Node | None:
                 return None
             return _div_nodes(_exp_node(left), du)
 
-        # case Ln(u):
-        #     du = _diff_tree(u)
-        #     return _div_nodes(du, u)
+        # ln(linear variable)
+        case _ if (u := _as_ln(node)) is not None:
+            du = _diff_tree(u)
+            if not _is_constant(du):
+                return None
+            return _div_nodes(_minus_nodes(_mul_nodes(u, _ln_node(u)), u), du)
 
         # any - any
         case _ if (parts := _as_minus(node)) is not None:
@@ -255,14 +258,16 @@ def _as_product(node: Node):
 
 
 def _as_constant_multiple(node: Node):
-    if (parts := _as_product(node)) is None:
-        return None
-
-    u, v = parts
-    if _is_constant(u):
-        return u, v
-    if _is_constant(v):
-        return v, u
+    if (parts := _as_product(node)) is not None:
+        u, v = parts
+        if _is_constant(u):
+            return u, v
+        if _is_constant(v):
+            return v, u
+    if (parts := _as_quotient(node)) is not None:
+        u, v = parts
+        if _is_constant(v):
+            return _div_nodes(One(), v), u
 
     return None  # none are constants
 
