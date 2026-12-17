@@ -98,23 +98,52 @@ def _integrate_tree(node: Node) -> Node | None:
         case Var():
             return _div_nodes(_mul_nodes(Var(), Var()), _add_nodes(One(), One()))
 
+        # constant
         case _ if _is_constant(node):
             return _mul_nodes(node, Var())
 
-        case _ if (u := _as_exp(node)) is not None:
-            du = _diff_tree(u)
+        # constant * variable
+        case _ if (parts := _as_constant_multiple(node)) is not None:
+            left, right = parts
+            iv = _integrate_tree(right)
+            return _mul_nodes(left, iv) if iv is not None else None
+
+        # variable * variable
+        case _ if (parts := _as_product(node)) is not None:
+            left, right = parts
+
+            for a, u in ((right, _as_exp(left)), (left, _as_exp(right))):
+                if u is None:
+                    continue
+
+                du = _diff_tree(u)
+
+                ratio = _as_constant_ratio(a, du)
+
+                if ratio:
+                    return _mul_nodes(ratio, _exp_node(u))
+
+            return None
+
+        # e^(linear variable)
+        case _ if (left := _as_exp(node)) is not None:
+            du = _diff_tree(left)
             if not _is_constant(du):
                 return None
-            return _div_nodes(_exp_node(u), du)
+            return _div_nodes(_exp_node(left), du)
 
         # case Ln(u):
         #     du = _diff_tree(u)
         #     return _div_nodes(du, u)
 
-        # case Minus(u, v):
-        #     du = _diff_tree(u)
-        #     dv = _diff_tree(v)
-        #     return _minus_nodes(du, dv)
+        # any - any
+        case _ if (parts := _as_minus(node)) is not None:
+            left, right = parts
+            iu = _integrate_tree(left)
+            iv = _integrate_tree(right)
+            if iu is None or iv is None:
+                return None
+            return _minus_nodes(iu, iv)
 
         # case Eml(u, v):
         #     du = _diff_tree(u)
@@ -225,6 +254,32 @@ def _as_product(node: Node):
         return u, v
 
 
+def _as_constant_multiple(node: Node):
+    if (parts := _as_product(node)) is None:
+        return None
+
+    u, v = parts
+    if _is_constant(u):
+        return u, v
+    if _is_constant(v):
+        return v, u
+
+    return None  # none are constants
+
+
+def _split_node(node: Node) -> tuple[Node, Node]:
+    if (parts := _as_constant_multiple(node)) is not None:
+        return parts
+
+    if (parts := _as_minus(node)) is not None:
+        left, right = parts
+        b, v = _split_node(right)
+        a, u = (_ln_node(One()), v) if _is_zero(left) else (_split_node(left))
+        if u == v:
+            return _minus_nodes(a, b), u
+    return (One(), node)
+
+
 def _as_quotient(node: Node):
     if (root := _as_exp(node)) is None:
         return None
@@ -235,6 +290,14 @@ def _as_quotient(node: Node):
     left, right = parts
     if (u := _as_ln(left)) and (v := _as_ln(right)):
         return u, v
+
+
+def _as_constant_ratio(n: Node, m: Node):
+    a, u = _split_node(n)
+    b, v = _split_node(m)
+    if u != v:
+        return None
+    return _div_nodes(a, b)
 
 
 # =============================================================================
