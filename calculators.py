@@ -170,6 +170,15 @@ class _Calculator(ABC):
         else:
             return lg.evaluate(calculus.differentiate(self.expression), x)
 
+    def integrate(self, start: float | None = None, end: float | None = None):
+        if start is None and end is None:
+            self._assign(calculus.integrate(self.expression))
+        elif start is None or end is None:
+            raise ValueError("Both start and end need to be defined")
+        else:
+            result = calculus.integrate(self.expression)
+            return lg.evaluate(result, end) - lg.evaluate(result, start)
+
     def clear(self):
         self._tokens = []
 
