@@ -158,10 +158,10 @@ calc.solve(guess=3, target="x")  # 1.0, x^2 = x
   `-`. It applies the product and quotient rules when it recognises a product or
   a quotient.
 - Integration works by trying a few rules on the tree: constants, constant
-  multiples, subtraction, `e^u` and `ln u` where `u` is linear, u-substitution
-  for `a * e^u` where `a` is a constant multiple of `u'`, and then integration by
-  parts. Every integral in the tests is checked by differentiating the answer
-  back.
+  multiples, subtraction, `e^u`, `ln u` and `1/u` where `u` is linear,
+  u-substitution for `a * f(u)` where `f` is one of those three and `a` is a
+  constant multiple of `u'`, and then integration by parts. Every integral in the
+  tests is checked by differentiating the answer back.
 - Solving differentiates once and takes Newton steps until the guess stops
   moving, then plugs the answer back in to check it.
 
@@ -205,9 +205,11 @@ calc.solve(guess=3, target="x")  # 1.0, x^2 = x
 
 ### Calculus
 
-- Integration is partial. There is no `1/x`, u-substitution only looks for `e^u`,
-  and integration by parts gives up after a fixed depth. Some integrals, like
-  `e^(x^2)`, have no elementary answer at all.
+- Integration is partial. Integration by parts never picks an exponential as
+  `u`, since differentiating it loops, and gives up after a fixed depth. Some
+  integrals, like `e^(x^2)`, have no elementary answer at all.
+- `1/x` integrates to `ln(x)`, so definite integrals only work where `x` is
+  positive.
 - `solve` finds at most one root, and which one depends on the guess. It raises
   if the slope is 0, or if it hasn't converged after 50 steps, which doesn't
   prove there's no solution.
