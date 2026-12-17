@@ -15,34 +15,9 @@ from tree import (
     tree_to_tokens,
 )
 
-NEWTON_ITERATIONS = 50
-DEPTH_LIMIT = 5
-
-
-def newtons_formula(tokens: Tokens, guess: float, target: Tokens):
-    """x_next = x - fx/f'x"""
-    x_next = None
-    expression = lg.minus(tokens, target)
-    diff = differentiate(expression)
-    for _ in range(NEWTON_ITERATIONS):
-        x_prev = guess if x_next is None else x_next
-        dx = lg.evaluate(diff, x_prev)
-        if dx == 0:
-            raise ValueError(f"Slope is 0 at x = {x_prev}, try a different guess")
-        fx = lg.evaluate(expression, x_prev)
-        x_next = x_prev - fx / dx
-        if cmath.isclose(x_prev, x_next, abs_tol=1e-12):
-            break
-    else:
-        raise ValueError("Unable to solve")
-
-    return x_next
-
-
 # =============================================================================
 # Differentiation
 # =============================================================================
-
 
 def differentiate(tokens: Tokens):
     tree = tokens_to_tree(tokens)
@@ -104,6 +79,9 @@ def _diff_by_rule(node: Node):
 # =============================================================================
 # Integration
 # =============================================================================
+
+DEPTH_LIMIT = 5
+
 def integrate(tokens: Tokens):
     tree = tokens_to_tree(tokens)
 
@@ -201,9 +179,34 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
 
 
 # =============================================================================
-# Building nodes (go through the active key set)
+# Solving
 # =============================================================================
 
+NEWTON_ITERATIONS = 50
+
+def newtons_formula(tokens: Tokens, guess: float, target: Tokens):
+    """x_next = x - fx/f'x"""
+    x_next = None
+    expression = lg.minus(tokens, target)
+    diff = differentiate(expression)
+    for _ in range(NEWTON_ITERATIONS):
+        x_prev = guess if x_next is None else x_next
+        dx = lg.evaluate(diff, x_prev)
+        if dx == 0:
+            raise ValueError(f"Slope is 0 at x = {x_prev}, try a different guess")
+        fx = lg.evaluate(expression, x_prev)
+        x_next = x_prev - fx / dx
+        if cmath.isclose(x_prev, x_next, abs_tol=1e-12):
+            break
+    else:
+        raise ValueError("Unable to solve")
+
+    return x_next
+
+
+# =============================================================================
+# Building nodes (go through the active key set)
+# =============================================================================
 
 def _exp_node(u: Node) -> Node:
     if lg.keys == FOUR:
@@ -227,9 +230,8 @@ def _minus_node(u: Node, v: Node) -> Node:
 
 
 # =============================================================================
-# Recognising nodes (either key set)
+# Recognising primitives (either key set)
 # =============================================================================
-
 
 def _as_exp(node: Node):
     match node:
@@ -262,6 +264,59 @@ def _as_minus(node: Node):
             return None
 
 
+# =============================================================================
+# Recognising products and quotients
+# =============================================================================
+
+def _as_product(node: Node):
+    if (power := _as_exp(node)) is None:
+        return None
+
+    if (parts := _as_minus(power)) is None:
+        return None
+
+    ln_u, negative = parts
+    if (u := _as_ln(ln_u)) is None:
+        return None
+
+    if (parts := _as_minus(negative)) is None:
+        return None
+
+    zero, ln_v = parts
+    if _is_zero(zero) and (v := _as_ln(ln_v)):
+        return u, v
+
+
+def _as_quotient(node: Node):
+    if (power := _as_exp(node)) is None:
+        return None
+
+    if (parts := _as_minus(power)) is None:
+        return None
+
+    ln_u, ln_v = parts
+    if (u := _as_ln(ln_u)) and (v := _as_ln(ln_v)):
+        return u, v
+
+
+# =============================================================================
+# Constants and zeros
+# =============================================================================
+
+def _is_constant(node: Node) -> bool:
+    match node:
+        case One():
+            return True
+        case Var():
+            return False
+        case Ln(u) | Exp(u):
+            return _is_constant(u)
+        case Eml(u, v) | Minus(u, v):
+            return _is_constant(u) and _is_constant(v)
+        case _:
+            return False
+
+
 def _count_nodes(node: Node) -> int | None:
     match node:
         case One():
@@ -286,38 +341,9 @@ def _is_zero(node: Node):
     return _count_nodes(node) == 0
 
 
-def _is_constant(node: Node) -> bool:
-    match node:
-        case One():
-            return True
-        case Var():
-            return False
-        case Ln(u) | Exp(u):
-            return _is_constant(u)
-        case Eml(u, v) | Minus(u, v):
-            return _is_constant(u) and _is_constant(v)
-        case _:
-            return False
-
-
-def _as_product(node: Node):
-    if (power := _as_exp(node)) is None:
-        return None
-
-    if (parts := _as_minus(power)) is None:
-        return None
-
-    ln_u, negative = parts
-    if (u := _as_ln(ln_u)) is None:
-        return None
-
-    if (parts := _as_minus(negative)) is None:
-        return None
-
-    zero, ln_v = parts
-    if _is_zero(zero) and (v := _as_ln(ln_v)):
-        return u, v
-
+# =============================================================================
+# Constant multiples
+# =============================================================================
 
 def _as_constant_multiple(node: Node):
     if (parts := _as_product(node)) is not None:
@@ -347,18 +373,6 @@ def _split_node(node: Node) -> tuple[Node, Node]:
     return (One(), node)
 
 
-def _as_quotient(node: Node):
-    if (power := _as_exp(node)) is None:
-        return None
-
-    if (parts := _as_minus(power)) is None:
-        return None
-
-    ln_u, ln_v = parts
-    if (u := _as_ln(ln_u)) and (v := _as_ln(ln_v)):
-        return u, v
-
-
 def _as_constant_ratio(u: Node, v: Node):
     coeff_u, term_u = _split_node(u)
     coeff_v, term_v = _split_node(v)
@@ -370,7 +384,6 @@ def _as_constant_ratio(u: Node, v: Node):
 # =============================================================================
 # Arithmetic on nodes (simplifies as it builds)
 # =============================================================================
-
 
 def _op_nodes(op: Callable[[Tokens, Tokens], Tokens], u: Node, v: Node):
     tokens_u = tree_to_tokens(u)

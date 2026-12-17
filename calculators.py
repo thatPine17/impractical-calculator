@@ -165,6 +165,21 @@ class _Calculator(ABC):
     def compute(self, x: float | None = None):
         return lg.evaluate(self.expression, x)
 
+    def clear(self):
+        self._tokens = []
+
+    def display(self, human_readable: bool = False):
+        try:
+            val = (
+                " ".join(self.expression)
+                if not human_readable
+                else lg.rpn_to_conventional(self.expression)
+            )
+            print(val)
+        except ValueError as e:
+            print(e)
+
+    # calculus
     def diff(self, x: float | None = None):
         if x is None:
             self._assign(calculus.differentiate(self.expression))
@@ -191,20 +206,6 @@ class _Calculator(ABC):
         ):
             raise ValueError("Unable to solve")
         return solution
-
-    def clear(self):
-        self._tokens = []
-
-    def display(self, human_readable: bool = False):
-        try:
-            val = (
-                " ".join(self.expression)
-                if not human_readable
-                else lg.rpn_to_conventional(self.expression)
-            )
-            print(val)
-        except ValueError as e:
-            print(e)
 
     # helpers
     def _activate(self):
