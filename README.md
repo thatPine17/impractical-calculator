@@ -17,7 +17,16 @@ logarithm, so some of its identities only hold for a limited range of values
 [arXiv 2609.11210](https://arxiv.org/abs/2609.11210). This project only takes real
 operands, see Limits.
 
+## Running it
+
+Needs Python 3.12 or newer, no other packages.
+
+`python -i repl.py` opens a session with `four` (four-key), `two` (two-key),
+`Fraction` and the `logic` module (as `lg`) ready.
+
 ## Usage
+
+### Basics
 
 ```python
 from calculators import EMLCalculator, FourKeyCalculator
@@ -37,39 +46,13 @@ two.add(2, 3)     # 105 tokens, only "1" and "eml"
 two.compute()     # 5.0
 ```
 
-Needs Python 3.12 or newer, no other packages.
-
-`python -i repl.py` opens a session with `four` (four-key), `two` (two-key),
-`Fraction` and the `logic` module (as `lg`) ready.
-
-`"x"` is a variable. `diff()` replaces the expression with its derivative, and
-`diff(x=...)` returns the derivative at a point and leaves the expression alone.
-
-```python
-calc.clear()
-calc.trig("sin", "x")
-calc.compute(x=1)  # 0.8414709848078964
-calc.diff(x=1)     # 0.5403023058681398, cos(1)
-calc.diff()        # the expression is now cos(x), in 224 tokens
-```
-
-`integrate()` replaces the expression with an antiderivative, and
-`integrate(start, end)` returns the definite integral and leaves the expression
-alone. It raises `ValueError` if it doesn't know the integral.
-
-```python
-calc.clear()
-calc.trig_h("sinh", "x")
-calc.integrate(0, 1)  # 0.5430806348152437, cosh(1) - cosh(0)
-calc.integrate()      # the expression is now cosh(x)
-calc.compute(x=1)     # 1.5430806348152437
-```
-
 `display()` prints the expression after every key press or operation.
 `display(True)` prints it in conventional notation instead (`e^(ln(1) - 1)`),
 or `Incomplete Expression` if the tokens don't form one expression.
 Operands are an `int`, a `Fraction`, a constant (`"e"`, `"i"`, `"pi"`,
 `"phi"`), `"x"`, or `None`, which means the current expression.
+
+### REPL
 
 A session in `python -i repl.py`:
 
@@ -86,6 +69,47 @@ eml(1, 1)
 2.718281828459045
 ```
 
+### Differentiation
+
+`"x"` is a variable. `diff()` replaces the expression with its derivative, and
+`diff(x=...)` returns the derivative at a point and leaves the expression alone.
+
+```python
+calc.clear()
+calc.trig("sin", "x")
+calc.compute(x=1)  # 0.8414709848078964
+calc.diff(x=1)     # 0.5403023058681398, cos(1)
+calc.diff()        # the expression is now cos(x), in 224 tokens
+```
+
+### Integration
+
+`integrate()` replaces the expression with an antiderivative, and
+`integrate(start, end)` returns the definite integral and leaves the expression
+alone. It raises `ValueError` if it doesn't know the integral.
+
+```python
+calc.clear()
+calc.trig_h("sinh", "x")
+calc.integrate(0, 1)  # 0.5430806348152437, cosh(1) - cosh(0)
+calc.integrate()      # the expression is now cosh(x)
+calc.compute(x=1)     # 1.5430806348152437
+```
+
+### Solving
+
+`solve(guess, target=0)` returns an `x` where the expression equals `target`,
+using Newton's method. `guess` is where it starts looking, and `target` is any
+operand, including `"x"`.
+
+```python
+calc.clear()
+calc.times("x", "x")
+calc.solve(guess=3, target=2)    # 1.4142135623730951, x^2 = 2
+calc.solve(guess=-3, target=2)   # -1.4142135623730951, the other root
+calc.solve(guess=3, target="x")  # 1.0, x^2 = x
+```
+
 ## Supported
 
 | Kind               | Methods                                                                       |
@@ -98,10 +122,12 @@ eml(1, 1)
 | Hyperbolic         | `trig_h("sinh" \| "cosh" \| "tanh" \| "sech" \| "csch" \| "coth", x)`         |
 | Inverse trig       | `a_trig("asin" \| "acos" \| "atan" \| "asec" \| "acsc" \| "acot", x)`         |
 | Inverse hyperbolic | `a_trig_h("asinh" \| "acosh" \| "atanh" \| "asech" \| "acsch" \| "acoth", x)` |
-| Calculus           | `diff`, `diff(x=...)`, `integrate`, `integrate(start, end)`                   |
+| Calculus           | `diff`, `diff(x=...)`, `integrate`, `integrate(start, end)`, `solve`          |
 | Other              | `sigmoid`, `compute`, `clear`, `display`                                      |
 
 ## How it works
+
+### Expressions
 
 - An expression is a list of RPN tokens, evaluated on a stack. `tree.py` turns
   tokens into a tree (`tokens_to_tree`) and back (`tree_to_tokens`). Both are
@@ -116,7 +142,6 @@ eml(1, 1)
   ln(x)       = eml(1, eml(eml(1, x), 1))
   minus(x, y) = eml(ln(x), exp(y))
   ```
-
 - The rest follows from those: `x * y = exp(ln x + ln y)`,
   `x ^ y = exp(y * ln x)`, trig from Euler's formula, inverse trig by solving
   for `e^(i*theta)`.
@@ -124,37 +149,51 @@ eml(1, 1)
 - Evaluation uses `cmath`. Intermediate values can be complex or infinite. A
   final result with an imaginary part raises `ValueError`; `inf` and `nan` are
   returned as they are.
+- The math was derived by me, then checked and verified against the paper's
+  derivations.
+
+### Calculus
+
 - Differentiation (`calculus.py`) only knows how to differentiate `exp`, `ln` and
   `-`. It applies the product and quotient rules when it recognises a product or
   a quotient.
 - Integration works by trying a few rules on the tree: constants, constant
-  multiples, subtraction, `e^u` and `ln u` where `u` is linear, and
-  u-substitution for `a * e^u` where `a` is a constant multiple of `u'`. Every
-  integral in the tests is checked by differentiating the answer back.
-- The math was derived by me, then checked and verified against the paper's
-  derivations.
+  multiples, subtraction, `e^u` and `ln u` where `u` is linear, u-substitution
+  for `a * e^u` where `a` is a constant multiple of `u'`, and then integration by
+  parts. Every integral in the tests is checked by differentiating the answer
+  back.
+- Solving differentiates once and takes Newton steps until the guess stops
+  moving, then plugs the answer back in to check it.
 
 ## Limits
 
+### General
+
 - Results carry floating-point rounding error, so compare with a tolerance.
-- On the two-key calculator, subtracting a number above about 709 raises
-  `OverflowError`, because `minus(x, y) = eml(ln x, exp y)` computes `exp(y)`.
-  That also means integers below -709 can't be built, and `tanh` and `coth`
-  overflow past |x| of about 354. The four-key calculator only overflows when
-  `exp` does.
 - An integer `n` costs O(n) tokens. The two-key version is about 5x longer than
   the four-key one (`add(2, 3)`: 21 vs 105 tokens, `sin(1)`: 87 vs 423).
 - `ln(0)` is `-inf`, and zeros keep their sign, which picks the branch of `ln`.
   Non-finite results are returned as they are: `1/0` is `inf`, `0/0` and `0^0`
   are `nan`, `inv(0)` is `inf`. `0^-1` raises `math domain error`.
-- `neg(1)` on the two-key calculator passes through `ln(0) = -inf` and
-  `exp(-inf) = 0`. That works in floating point, and the paper relies on it,
-  but in strict maths `ln(0)` is undefined.
 - The principal branch is used throughout. `asin` and `acos` raise for
   `|x| > 1`, and `tan` raises within rounding distance of pi/2.
   `acot(x)` is `atan(1/x)`.
 - `asinh` of large negative numbers loses digits (about 1e-11 relative at
   -100), because `ln(x + sqrt(x^2 + 1))` subtracts nearly equal numbers.
+- Derivations read a module-level active key set (`logic.keys`), set by each
+  calculator through `set_keys` when it builds or reads an expression. Calling
+  a `logic` function directly uses whichever calculator ran last.
+
+### Two-key calculator
+
+- On the two-key calculator, subtracting a number above about 709 raises
+  `OverflowError`, because `minus(x, y) = eml(ln x, exp y)` computes `exp(y)`.
+  That also means integers below -709 can't be built, and `tanh` and `coth`
+  overflow past |x| of about 354. The four-key calculator only overflows when
+  `exp` does.
+- `neg(1)` on the two-key calculator passes through `ln(0) = -inf` and
+  `exp(-inf) = 0`. That works in floating point, and the paper relies on it,
+  but in strict maths `ln(0)` is undefined.
 - `atanh(-1)` and `acoth(-1)` return `+inf` instead of `-inf` on the two-key
   calculator. The four-key one is correct.
 - On the two-key calculator, `x - y` is really `x - ln(exp(y))`, and that only
@@ -163,13 +202,15 @@ eml(1, 1)
   top. The derivations avoid it where they can (`atan` uses `i +- x`, not
   `1 +- ix`), but a large enough expression can still hit it with real inputs
   and give a wrong or complex answer.
-- Integration is partial. There is no integration by parts, no `1/x`, and
-  u-substitution only looks for `e^u`, so something like `x * e^x` raises
-  `Unknown integral`. Some integrals, like `e^(x^2)`, have no elementary answer
-  at all.
-- Derivations read a module-level active key set (`logic.keys`), set by each
-  calculator through `set_keys` when it builds or reads an expression. Calling
-  a `logic` function directly uses whichever calculator ran last.
+
+### Calculus
+
+- Integration is partial. There is no `1/x`, u-substitution only looks for `e^u`,
+  and integration by parts gives up after a fixed depth. Some integrals, like
+  `e^(x^2)`, have no elementary answer at all.
+- `solve` finds at most one root, and which one depends on the guess. It raises
+  if the slope is 0, or if it hasn't converged after 50 steps, which doesn't
+  prove there's no solution.
 
 ### The two-button calculator
 
