@@ -76,6 +76,8 @@ def _diff_by_rule(node: Node):
         u_dv = _mul_nodes(u, _diff_tree(v))
         return _div_nodes(_minus_nodes(du_v, u_dv), _mul_nodes(v, v))
 
+    return None
+
 
 # =============================================================================
 # Integration
@@ -116,8 +118,10 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
         # variable * variable
         case _ if (parts := _as_product(node)) is not None:
             # u-substitution
-            for exp_side, v in (parts, parts[::-1]):
-                if (u := _as_exp(exp_side)) is None:
+            for outer, v in (parts, parts[::-1]):
+                if (quotient := _as_quotient(outer)) and quotient[0] == One():
+                    u = quotient[1]
+                elif (u := _as_exp(outer)) is None and (u := _as_ln(outer)) is None:
                     continue
 
                 du = _diff_tree(u)
@@ -125,7 +129,7 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
                 ratio = _as_constant_ratio(v, du)
 
                 if ratio:
-                    u_sub = _replace_nodes(exp_side, u, Var())
+                    u_sub = _replace_nodes(outer, u, Var())
                     i_u_sub = _integrate_tree(u_sub, depth=depth)
                     if i_u_sub is None:
                         continue
@@ -136,6 +140,8 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
             if depth > DEPTH_LIMIT:
                 return None
             for u, dv in (parts, parts[::-1]):
+                if _is_loopy(u):
+                    continue
                 v = _integrate_tree(dv, depth=depth + 1)
                 if v is None:
                     continue
@@ -145,6 +151,20 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
                 if idu_v is None:
                     continue
                 return _minus_nodes(_mul_nodes(u, v), idu_v)
+            return None
+
+        # 1/x
+        case _ if (parts := _as_quotient(node)) is not None:
+            u, v = parts
+            if u == One():
+                dv = _diff_tree(v)
+                if _is_zero(dv):
+                    return _mul_nodes(node, Var())
+                if _is_constant(dv):
+                    return _div_nodes(_ln_node(v), dv)
+            else:
+                return _integrate_tree(_mul_nodes(u, _div_nodes(One(), v)))
+
             return None
 
         # e^(linear variable)
@@ -281,6 +301,7 @@ def _as_minus(node: Node):
         case Eml(ln_u, exp_v):
             if (u := _as_ln(ln_u)) and (v := _as_exp(exp_v)):
                 return u, v
+            return None
 
         case _:
             return None
@@ -292,22 +313,30 @@ def _as_minus(node: Node):
 
 
 def _as_product(node: Node):
+    """a product is e^(lnu + lnv) but here it is written as e^(lnu - (ln1 - lnv))"""
+    # (lnu - (ln1 - lnv)
     if (power := _as_exp(node)) is None:
         return None
 
+    # (lnu), (ln1 - lnv)
     if (parts := _as_minus(power)) is None:
         return None
 
     ln_u, negative = parts
+    # u, (ln1 - lnv)
     if (u := _as_ln(ln_u)) is None:
         return None
 
+    # u, ln1, lnv
     if (parts := _as_minus(negative)) is None:
         return None
 
     zero, ln_v = parts
+    # u, v
     if _is_zero(zero) and (v := _as_ln(ln_v)):
         return u, v
+
+    return None
 
 
 def _as_quotient(node: Node):
@@ -320,6 +349,8 @@ def _as_quotient(node: Node):
     ln_u, ln_v = parts
     if (u := _as_ln(ln_u)) and (v := _as_ln(ln_v)):
         return u, v
+
+    return None
 
 
 # =============================================================================
@@ -337,6 +368,17 @@ def _is_constant(node: Node) -> bool:
             return _is_constant(u)
         case Eml(u, v) | Minus(u, v):
             return _is_constant(u) and _is_constant(v)
+        case _:
+            return False
+
+
+def _is_loopy(node: Node) -> bool:
+    match node:
+        case _ if (parts := _as_product(node)) or (parts := _as_quotient(node)):
+            u, v = parts
+            return _is_loopy(u) or _is_loopy(v)
+        case _ if _as_exp(node):
+            return True
         case _:
             return False
 
