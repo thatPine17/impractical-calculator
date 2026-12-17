@@ -19,6 +19,7 @@ from tree import (
 # Differentiation
 # =============================================================================
 
+
 def differentiate(tokens: Tokens):
     tree = tokens_to_tree(tokens)
 
@@ -82,6 +83,7 @@ def _diff_by_rule(node: Node):
 
 DEPTH_LIMIT = 5
 
+
 def integrate(tokens: Tokens):
     tree = tokens_to_tree(tokens)
 
@@ -123,7 +125,12 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
                 ratio = _as_constant_ratio(v, du)
 
                 if ratio:
-                    return _mul_nodes(ratio, _exp_node(u))
+                    u_sub = _replace_nodes(exp_side, u, Var())
+                    i_u_sub = _integrate_tree(u_sub, depth=depth)
+                    if i_u_sub is None:
+                        continue
+
+                    return _mul_nodes(ratio, _replace_nodes(i_u_sub, Var(), u))
 
             # by parts
             if depth > DEPTH_LIMIT:
@@ -178,11 +185,24 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
             return None
 
 
+def _replace_nodes(node: Node, a: Node, b: Node):
+    if node == a:
+        return b
+    if not (children := node.children):
+        return node
+
+    new_children: list[Node] = []
+    for child in children:
+        new_children.append(_replace_nodes(child, a, b))
+    return type(node)(*new_children)
+
+
 # =============================================================================
 # Solving
 # =============================================================================
 
 NEWTON_ITERATIONS = 50
+
 
 def newtons_formula(tokens: Tokens, guess: float, target: Tokens):
     """x_next = x - fx/f'x"""
@@ -208,6 +228,7 @@ def newtons_formula(tokens: Tokens, guess: float, target: Tokens):
 # Building nodes (go through the active key set)
 # =============================================================================
 
+
 def _exp_node(u: Node) -> Node:
     if lg.keys == FOUR:
         return Exp(u)
@@ -232,6 +253,7 @@ def _minus_node(u: Node, v: Node) -> Node:
 # =============================================================================
 # Recognising primitives (either key set)
 # =============================================================================
+
 
 def _as_exp(node: Node):
     match node:
@@ -268,6 +290,7 @@ def _as_minus(node: Node):
 # Recognising products and quotients
 # =============================================================================
 
+
 def _as_product(node: Node):
     if (power := _as_exp(node)) is None:
         return None
@@ -302,6 +325,7 @@ def _as_quotient(node: Node):
 # =============================================================================
 # Constants and zeros
 # =============================================================================
+
 
 def _is_constant(node: Node) -> bool:
     match node:
@@ -345,6 +369,7 @@ def _is_zero(node: Node):
 # Constant multiples
 # =============================================================================
 
+
 def _as_constant_multiple(node: Node):
     if (parts := _as_product(node)) is not None:
         u, v = parts
@@ -384,6 +409,7 @@ def _as_constant_ratio(u: Node, v: Node):
 # =============================================================================
 # Arithmetic on nodes (simplifies as it builds)
 # =============================================================================
+
 
 def _op_nodes(op: Callable[[Tokens, Tokens], Tokens], u: Node, v: Node):
     tokens_u = tree_to_tokens(u)
