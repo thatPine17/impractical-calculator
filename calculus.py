@@ -65,15 +65,15 @@ def _diff_tree(node: Node) -> Node:
 def _diff_by_rule(node: Node):
     if (parts := _as_product(node)) is not None:
         u, v = parts
-        a = _mul_nodes(_diff_tree(u), v)
-        b = _mul_nodes(u, _diff_tree(v))
-        return _add_nodes(a, b)
+        du_v = _mul_nodes(_diff_tree(u), v)
+        u_dv = _mul_nodes(u, _diff_tree(v))
+        return _add_nodes(du_v, u_dv)
 
     if (parts := _as_quotient(node)) is not None:
         u, v = parts
-        a = _mul_nodes(_diff_tree(u), v)
-        b = _mul_nodes(u, _diff_tree(v))
-        return _div_nodes(_minus_nodes(a, b), _mul_nodes(v, v))
+        du_v = _mul_nodes(_diff_tree(u), v)
+        u_dv = _mul_nodes(u, _diff_tree(v))
+        return _div_nodes(_minus_nodes(du_v, u_dv), _mul_nodes(v, v))
 
 
 # =============================================================================
@@ -104,21 +104,19 @@ def _integrate_tree(node: Node) -> Node | None:
 
         # constant * variable
         case _ if (parts := _as_constant_multiple(node)) is not None:
-            left, right = parts
-            iv = _integrate_tree(right)
-            return _mul_nodes(left, iv) if iv is not None else None
+            constant, u = parts
+            iu = _integrate_tree(u)
+            return _mul_nodes(constant, iu) if iu is not None else None
 
         # variable * variable
         case _ if (parts := _as_product(node)) is not None:
-            left, right = parts
-
-            for a, u in ((right, _as_exp(left)), (left, _as_exp(right))):
-                if u is None:
+            for exp_side, v in (parts, parts[::-1]):
+                if (u := _as_exp(exp_side)) is None:
                     continue
 
                 du = _diff_tree(u)
 
-                ratio = _as_constant_ratio(a, du)
+                ratio = _as_constant_ratio(v, du)
 
                 if ratio:
                     return _mul_nodes(ratio, _exp_node(u))
@@ -126,32 +124,38 @@ def _integrate_tree(node: Node) -> Node | None:
             return None
 
         # e^(linear variable)
-        case _ if (left := _as_exp(node)) is not None:
-            du = _diff_tree(left)
+        case _ if (u := _as_exp(node)) is not None:
+            du = _diff_tree(u)
             if not _is_constant(du):
                 return None
-            return _div_nodes(_exp_node(left), du)
+            if _is_zero(du):
+                return _mul_nodes(node, Var())
+            return _div_nodes(_exp_node(u), du)
 
         # ln(linear variable)
         case _ if (u := _as_ln(node)) is not None:
             du = _diff_tree(u)
             if not _is_constant(du):
                 return None
+            if _is_zero(du):
+                return _mul_nodes(node, Var())
             return _div_nodes(_minus_nodes(_mul_nodes(u, _ln_node(u)), u), du)
 
         # any - any
         case _ if (parts := _as_minus(node)) is not None:
-            left, right = parts
-            iu = _integrate_tree(left)
-            iv = _integrate_tree(right)
+            u, v = parts
+            iu = _integrate_tree(u)
+            iv = _integrate_tree(v)
             if iu is None or iv is None:
                 return None
             return _minus_nodes(iu, iv)
 
-        # case Eml(u, v):
-        #     du = _diff_tree(u)
-        #     dv = _diff_tree(v)
-        #     return _minus_nodes(_mul_nodes(du, _exp_node(u)), _div_nodes(dv, v))
+        case Eml(u, v):
+            iu = _integrate_tree(_exp_node(u))
+            iv = _integrate_tree(_ln_node(v))
+            if iu and iv:
+                return _minus_nodes(iu, iv)
+            return None
 
         case _:
             return None
@@ -162,25 +166,25 @@ def _integrate_tree(node: Node) -> Node | None:
 # =============================================================================
 
 
-def _exp_node(a: Node) -> Node:
+def _exp_node(u: Node) -> Node:
     if lg.keys == FOUR:
-        return Exp(a)
+        return Exp(u)
 
-    return Eml(a, One())
+    return Eml(u, One())
 
 
-def _ln_node(a: Node) -> Node:
+def _ln_node(u: Node) -> Node:
     if lg.keys == FOUR:
-        return Ln(a)
+        return Ln(u)
 
-    return Eml(One(), Eml(Eml(One(), a), One()))
+    return Eml(One(), Eml(Eml(One(), u), One()))
 
 
-def _minus_node(a: Node, b: Node) -> Node:
+def _minus_node(u: Node, v: Node) -> Node:
     if lg.keys == FOUR:
-        return Minus(a, b)
+        return Minus(u, v)
 
-    return Eml(_ln_node(a), _exp_node(b))
+    return Eml(_ln_node(u), _exp_node(v))
 
 
 # =============================================================================
@@ -190,8 +194,8 @@ def _minus_node(a: Node, b: Node) -> Node:
 
 def _as_exp(node: Node):
     match node:
-        case Exp(a) | Eml(a, One()):
-            return a
+        case Exp(u) | Eml(u, One()):
+            return u
 
         case _:
             return None
@@ -199,8 +203,8 @@ def _as_exp(node: Node):
 
 def _as_ln(node: Node):
     match node:
-        case Ln(a) | Eml(One(), Eml(Eml(One(), a), One())):
-            return a
+        case Ln(u) | Eml(One(), Eml(Eml(One(), u), One())):
+            return u
 
         case _:
             return None
@@ -208,19 +212,39 @@ def _as_ln(node: Node):
 
 def _as_minus(node: Node):
     match node:
-        case Minus(a, b):
-            return a, b
+        case Minus(u, v):
+            return u, v
 
-        case Eml(a, b):
-            if (x := _as_ln(a)) and (y := _as_exp(b)):
-                return x, y
+        case Eml(ln_u, exp_v):
+            if (u := _as_ln(ln_u)) and (v := _as_exp(exp_v)):
+                return u, v
+
+        case _:
+            return None
+
+
+def _count_nodes(node: Node) -> int | None:
+    match node:
+        case One():
+            return 1
+
+        case _ if _as_ln(node) == One():
+            return 0
+
+        case _ if (parts := _as_minus(node)) is not None:
+            u, v = parts
+            count_u = _count_nodes(u)
+            count_v = _count_nodes(v)
+            if count_u is None or count_v is None:
+                return None
+            return count_u - count_v
 
         case _:
             return None
 
 
 def _is_zero(node: Node):
-    return isinstance(_as_ln(node), One)
+    return _count_nodes(node) == 0
 
 
 def _is_constant(node: Node) -> bool:
@@ -238,22 +262,21 @@ def _is_constant(node: Node) -> bool:
 
 
 def _as_product(node: Node):
-    if (root := _as_exp(node)) is None:
+    if (power := _as_exp(node)) is None:
         return None
 
-    if (parts := _as_minus(root)) is None:
+    if (parts := _as_minus(power)) is None:
         return None
 
-    left, right = parts
-    if (u := _as_ln(left)) is None:
+    ln_u, negative = parts
+    if (u := _as_ln(ln_u)) is None:
         return None
 
-    if (parts := _as_minus(right)) is None:
+    if (parts := _as_minus(negative)) is None:
         return None
 
-    left, right = parts
-
-    if _is_zero(left) and (v := _as_ln(right)):
+    zero, ln_v = parts
+    if _is_zero(zero) and (v := _as_ln(ln_v)):
         return u, v
 
 
@@ -277,32 +300,32 @@ def _split_node(node: Node) -> tuple[Node, Node]:
         return parts
 
     if (parts := _as_minus(node)) is not None:
-        left, right = parts
-        b, v = _split_node(right)
-        a, u = (_ln_node(One()), v) if _is_zero(left) else (_split_node(left))
-        if u == v:
-            return _minus_nodes(a, b), u
+        u, v = parts
+        coeff_v, term_v = _split_node(v)
+        coeff_u, term_u = (_ln_node(One()), term_v) if _is_zero(u) else _split_node(u)
+        if term_u == term_v:
+            return _minus_nodes(coeff_u, coeff_v), term_u
     return (One(), node)
 
 
 def _as_quotient(node: Node):
-    if (root := _as_exp(node)) is None:
+    if (power := _as_exp(node)) is None:
         return None
 
-    if (parts := _as_minus(root)) is None:
+    if (parts := _as_minus(power)) is None:
         return None
 
-    left, right = parts
-    if (u := _as_ln(left)) and (v := _as_ln(right)):
+    ln_u, ln_v = parts
+    if (u := _as_ln(ln_u)) and (v := _as_ln(ln_v)):
         return u, v
 
 
-def _as_constant_ratio(n: Node, m: Node):
-    a, u = _split_node(n)
-    b, v = _split_node(m)
-    if u != v:
+def _as_constant_ratio(u: Node, v: Node):
+    coeff_u, term_u = _split_node(u)
+    coeff_v, term_v = _split_node(v)
+    if term_u != term_v:
         return None
-    return _div_nodes(a, b)
+    return _div_nodes(coeff_u, coeff_v)
 
 
 # =============================================================================
@@ -310,46 +333,46 @@ def _as_constant_ratio(n: Node, m: Node):
 # =============================================================================
 
 
-def _op_nodes(op: Callable[[Tokens, Tokens], Tokens], a: Node, b: Node):
-    tokens_a = tree_to_tokens(a)
-    tokens_b = tree_to_tokens(b)
-    return tokens_to_tree(op(tokens_a, tokens_b))
+def _op_nodes(op: Callable[[Tokens, Tokens], Tokens], u: Node, v: Node):
+    tokens_u = tree_to_tokens(u)
+    tokens_v = tree_to_tokens(v)
+    return tokens_to_tree(op(tokens_u, tokens_v))
 
 
-def _add_nodes(a: Node, b: Node) -> Node:
-    if _is_zero(a):
-        return b
-    if _is_zero(b):
-        return a
-    return _op_nodes(lg.add, a, b)
+def _add_nodes(u: Node, v: Node) -> Node:
+    if _is_zero(u):
+        return v
+    if _is_zero(v):
+        return u
+    return _op_nodes(lg.add, u, v)
 
 
-def _minus_nodes(a: Node, b: Node) -> Node:
-    if _is_zero(b):
-        return a
+def _minus_nodes(u: Node, v: Node) -> Node:
+    if _is_zero(v):
+        return u
 
-    if _is_zero(a) and (parts := _as_minus(b)):
-        c, d = parts
-        if _is_zero(c):
-            return d
+    if _is_zero(u) and (parts := _as_minus(v)):
+        zero, negated = parts
+        if _is_zero(zero):
+            return negated
 
-    return _minus_node(a, b)
+    return _minus_node(u, v)
 
 
-def _mul_nodes(a: Node, b: Node) -> Node:
-    if _is_zero(a) or _is_zero(b):
+def _mul_nodes(u: Node, v: Node) -> Node:
+    if _is_zero(u) or _is_zero(v):
         return _ln_node(One())
 
-    if a == One():
-        return b
-    if b == One():
-        return a
+    if u == One():
+        return v
+    if v == One():
+        return u
 
-    return _op_nodes(lg.multiply, a, b)
+    return _op_nodes(lg.multiply, u, v)
 
 
-def _div_nodes(a: Node, b: Node) -> Node:
-    if _is_zero(a):
+def _div_nodes(u: Node, v: Node) -> Node:
+    if _is_zero(u):
         return _ln_node(One())
 
-    return _op_nodes(lg.divide, a, b)
+    return _op_nodes(lg.divide, u, v)
