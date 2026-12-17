@@ -1,10 +1,3 @@
-"""Symbolic differentiation, on either key set.
-
-The expression is parsed into a tree, differentiated, and written back out as
-tokens. Everything that builds or recognises an exp, ln or minus goes through
-the helpers below, so the rules themselves don't know which calculator is active.
-"""
-
 from collections.abc import Callable
 
 import logic as lg
@@ -53,7 +46,8 @@ def _diff_tree(node: Node) -> Node:
             du = _diff_tree(u)
             return _div_nodes(du, u)
 
-        case Minus(u, v):
+        case _ if (parts := _as_minus(node)) is not None:
+            u, v = parts
             du = _diff_tree(u)
             dv = _diff_tree(v)
             return _minus_nodes(du, dv)
@@ -61,6 +55,7 @@ def _diff_tree(node: Node) -> Node:
         case Eml(u, v):
             du = _diff_tree(u)
             dv = _diff_tree(v)
+
             return _minus_nodes(_mul_nodes(du, _exp_node(u)), _div_nodes(dv, v))
 
         case _:
@@ -79,6 +74,55 @@ def _diff_by_rule(node: Node):
         a = _mul_nodes(_diff_tree(u), v)
         b = _mul_nodes(u, _diff_tree(v))
         return _div_nodes(_minus_nodes(a, b), _mul_nodes(v, v))
+
+
+# =============================================================================
+# Integration
+# =============================================================================
+def integrate(tokens: Tokens):
+    tree = tokens_to_tree(tokens)
+
+    result = _integrate_tree(tree)
+
+    if result is None:
+        raise ValueError("Unknown integral")
+
+    return tree_to_tokens(result)
+
+
+def _integrate_tree(node: Node) -> Node | None:
+    # if (d := _diff_by_rule(node)) is not None:
+    #     return d
+
+    match node:
+        case Var():
+            return _div_nodes(_mul_nodes(Var(), Var()), _add_nodes(One(), One()))
+
+        case _ if _is_constant(node):
+            return _mul_nodes(node, Var())
+
+        case _ if (u := _as_exp(node)) is not None:
+            du = _diff_tree(u)
+            if not _is_constant(du):
+                return None
+            return _div_nodes(_exp_node(u), du)
+
+        # case Ln(u):
+        #     du = _diff_tree(u)
+        #     return _div_nodes(du, u)
+
+        # case Minus(u, v):
+        #     du = _diff_tree(u)
+        #     dv = _diff_tree(v)
+        #     return _minus_nodes(du, dv)
+
+        # case Eml(u, v):
+        #     du = _diff_tree(u)
+        #     dv = _diff_tree(v)
+        #     return _minus_nodes(_mul_nodes(du, _exp_node(u)), _div_nodes(dv, v))
+
+        case _:
+            return None
 
 
 # =============================================================================
@@ -147,6 +191,20 @@ def _is_zero(node: Node):
     return isinstance(_as_ln(node), One)
 
 
+def _is_constant(node: Node) -> bool:
+    match node:
+        case One():
+            return True
+        case Var():
+            return False
+        case Ln(u) | Exp(u):
+            return _is_constant(u)
+        case Eml(u, v) | Minus(u, v):
+            return _is_constant(u) and _is_constant(v)
+        case _:
+            return False
+
+
 def _as_product(node: Node):
     if (root := _as_exp(node)) is None:
         return None
@@ -213,6 +271,11 @@ def _minus_nodes(a: Node, b: Node) -> Node:
 def _mul_nodes(a: Node, b: Node) -> Node:
     if _is_zero(a) or _is_zero(b):
         return _ln_node(One())
+
+    if a == One():
+        return b
+    if b == One():
+        return a
 
     return _op_nodes(lg.multiply, a, b)
 

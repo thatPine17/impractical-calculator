@@ -146,7 +146,7 @@ eml(1, 1)
   that range the answer is off by a multiple of 2*pi*i. This is the bug at the
   top. The derivations avoid it where they can (`atan` uses `i +- x`, not
   `1 +- ix`), but a large enough expression can still hit it with real inputs
-  and give a wrong or complex answer. The second derivative of `sin(x)` does.
+  and give a wrong or complex answer.
 - Derivations read a module-level active key set (`logic.keys`), set by each
   calculator through `set_keys` when it builds or reads an expression. Calling
   a `logic` function directly uses whichever calculator ran last.
@@ -180,6 +180,14 @@ mentions the wrong sign of `ln(-1)` in section 4.1, and
 [groups](https://github.com/nasqret/eml-formalization) formalising the paper in
 Lean ran into the same branch cut. It can be worked around for a given
 expression, but not for all of them at once, so I haven't fixed it.
+
+17-12-2026: ...yet the `sin(x)` one was fixed as accidentally as it was
+discovered. When trying to implement integration I was having an issue with how
+eml subtraction was parsed (making it difficult to detect constants and
+variables), so I made a change to how differentiation of subtraction works. It
+ended up simplifying how certain expressions were parsed, and by coincidence this
+meant that the second derivative of `sin(x)` no longer runs into that illegal
+operation.
 
 ## Structure
 
