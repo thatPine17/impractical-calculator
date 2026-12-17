@@ -1,3 +1,4 @@
+import cmath
 from collections.abc import Callable
 
 import logic as lg
@@ -13,6 +14,30 @@ from tree import (
     tokens_to_tree,
     tree_to_tokens,
 )
+
+NEWTON_ITERATIONS = 50
+DEPTH_LIMIT = 5
+
+
+def newtons_formula(tokens: Tokens, guess: float, target: Tokens):
+    """x_next = x - fx/f'x"""
+    x_next = None
+    expression = lg.minus(tokens, target)
+    diff = differentiate(expression)
+    for _ in range(NEWTON_ITERATIONS):
+        x_prev = guess if x_next is None else x_next
+        dx = lg.evaluate(diff, x_prev)
+        if dx == 0:
+            raise ValueError(f"Slope is 0 at x = {x_prev}, try a different guess")
+        fx = lg.evaluate(expression, x_prev)
+        x_next = x_prev - fx / dx
+        if cmath.isclose(x_prev, x_next, abs_tol=1e-12):
+            break
+    else:
+        raise ValueError("Unable to solve")
+
+    return x_next
+
 
 # =============================================================================
 # Differentiation
@@ -90,7 +115,7 @@ def integrate(tokens: Tokens):
     return tree_to_tokens(result)
 
 
-def _integrate_tree(node: Node) -> Node | None:
+def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
     # if (d := _diff_by_rule(node)) is not None:
     #     return d
 
@@ -105,11 +130,12 @@ def _integrate_tree(node: Node) -> Node | None:
         # constant * variable
         case _ if (parts := _as_constant_multiple(node)) is not None:
             constant, u = parts
-            iu = _integrate_tree(u)
+            iu = _integrate_tree(u, depth=depth)
             return _mul_nodes(constant, iu) if iu is not None else None
 
         # variable * variable
         case _ if (parts := _as_product(node)) is not None:
+            # u-substitution
             for exp_side, v in (parts, parts[::-1]):
                 if (u := _as_exp(exp_side)) is None:
                     continue
@@ -121,6 +147,19 @@ def _integrate_tree(node: Node) -> Node | None:
                 if ratio:
                     return _mul_nodes(ratio, _exp_node(u))
 
+            # by parts
+            if depth > DEPTH_LIMIT:
+                return None
+            for u, dv in (parts, parts[::-1]):
+                v = _integrate_tree(dv, depth=depth + 1)
+                if v is None:
+                    continue
+
+                du = _diff_tree(u)
+                idu_v = _integrate_tree(_mul_nodes(du, v), depth=depth + 1)
+                if idu_v is None:
+                    continue
+                return _minus_nodes(_mul_nodes(u, v), idu_v)
             return None
 
         # e^(linear variable)
@@ -144,15 +183,15 @@ def _integrate_tree(node: Node) -> Node | None:
         # any - any
         case _ if (parts := _as_minus(node)) is not None:
             u, v = parts
-            iu = _integrate_tree(u)
-            iv = _integrate_tree(v)
+            iu = _integrate_tree(u, depth=depth)
+            iv = _integrate_tree(v, depth=depth)
             if iu is None or iv is None:
                 return None
             return _minus_nodes(iu, iv)
 
         case Eml(u, v):
-            iu = _integrate_tree(_exp_node(u))
-            iv = _integrate_tree(_ln_node(v))
+            iu = _integrate_tree(_exp_node(u), depth=depth)
+            iv = _integrate_tree(_ln_node(v), depth=depth)
             if iu and iv:
                 return _minus_nodes(iu, iv)
             return None

@@ -1,3 +1,4 @@
+import cmath
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from fractions import Fraction
@@ -178,6 +179,18 @@ class _Calculator(ABC):
         else:
             result = calculus.integrate(self.expression)
             return lg.evaluate(result, end) - lg.evaluate(result, start)
+
+    def solve(self, guess: float, target: Operand = 0):
+        target_tokens = self._operand(target)
+        solution = calculus.newtons_formula(self.expression, guess, target_tokens)
+
+        if not cmath.isclose(
+            lg.evaluate(target_tokens, solution),
+            lg.evaluate(self.expression, solution),
+            abs_tol=1e-12,
+        ):
+            raise ValueError("Unable to solve")
+        return solution
 
     def clear(self):
         self._tokens = []
