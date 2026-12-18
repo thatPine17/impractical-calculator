@@ -1,5 +1,6 @@
 import cmath
 from collections.abc import Callable
+from itertools import product
 
 import logic as lg
 from models import FOUR, Tokens
@@ -37,7 +38,7 @@ def _diff_tree(node: Node) -> Node:
             return One()
 
         case One():
-            return _ln_node(One())
+            return _zero()
 
         case Exp(u):
             du = _diff_tree(u)
@@ -97,7 +98,26 @@ def integrate(tokens: Tokens):
     return tree_to_tokens(result)
 
 
-def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
+def _integrate_tree(node: Node):
+    if (result := _integrate_rules(node)) is not None:
+        return result
+
+    if (exp_sum := _as_sum_exps(node)) is None:
+        return None
+
+    total = _zero()
+    for c, p in exp_sum:
+        new_node = _mul_nodes(c, _exp_node(p))
+        if node == new_node:
+            return None
+        if (result := _integrate_rules(new_node)) is None:
+            return None
+        total = _add_nodes(total, result)
+
+    return total
+
+
+def _integrate_rules(node: Node, *, depth: int = 0) -> Node | None:
     # if (d := _diff_by_rule(node)) is not None:
     #     return d
 
@@ -112,7 +132,7 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
         # constant * variable
         case _ if (parts := _as_constant_multiple(node)) is not None:
             constant, u = parts
-            iu = _integrate_tree(u, depth=depth)
+            iu = _integrate_rules(u, depth=depth)
             return _mul_nodes(constant, iu) if iu is not None else None
 
         # variable * variable
@@ -130,7 +150,7 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
 
                 if ratio:
                     u_sub = _replace_nodes(outer, u, Var())
-                    i_u_sub = _integrate_tree(u_sub, depth=depth)
+                    i_u_sub = _integrate_rules(u_sub, depth=depth)
                     if i_u_sub is None:
                         continue
 
@@ -142,12 +162,12 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
             for u, dv in (parts, parts[::-1]):
                 if _is_loopy(u):
                     continue
-                v = _integrate_tree(dv, depth=depth + 1)
+                v = _integrate_rules(dv, depth=depth + 1)
                 if v is None:
                     continue
 
                 du = _diff_tree(u)
-                idu_v = _integrate_tree(_mul_nodes(du, v), depth=depth + 1)
+                idu_v = _integrate_rules(_mul_nodes(du, v), depth=depth + 1)
                 if idu_v is None:
                     continue
                 return _minus_nodes(_mul_nodes(u, v), idu_v)
@@ -163,7 +183,9 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
                 if _is_constant(dv):
                     return _div_nodes(_ln_node(v), dv)
             else:
-                return _integrate_tree(_mul_nodes(u, _div_nodes(One(), v)))
+                return _integrate_rules(
+                    _mul_nodes(u, _div_nodes(One(), v)), depth=depth
+                )
 
             return None
 
@@ -188,15 +210,15 @@ def _integrate_tree(node: Node, *, depth: int = 0) -> Node | None:
         # any - any
         case _ if (parts := _as_minus(node)) is not None:
             u, v = parts
-            iu = _integrate_tree(u, depth=depth)
-            iv = _integrate_tree(v, depth=depth)
+            iu = _integrate_rules(u, depth=depth)
+            iv = _integrate_rules(v, depth=depth)
             if iu is None or iv is None:
                 return None
             return _minus_nodes(iu, iv)
 
         case Eml(u, v):
-            iu = _integrate_tree(_exp_node(u), depth=depth)
-            iv = _integrate_tree(_ln_node(v), depth=depth)
+            iu = _integrate_rules(_exp_node(u), depth=depth)
+            iv = _integrate_rules(_ln_node(v), depth=depth)
             if iu and iv:
                 return _minus_nodes(iu, iv)
             return None
@@ -247,6 +269,10 @@ def newtons_formula(tokens: Tokens, guess: float, target: Tokens):
 # =============================================================================
 # Building nodes (go through the active key set)
 # =============================================================================
+
+
+def _zero():
+    return _ln_node(One())
 
 
 def _exp_node(u: Node) -> Node:
@@ -353,6 +379,43 @@ def _as_quotient(node: Node):
     return None
 
 
+def _as_sum_exps(node: Node) -> list[tuple[Node, Node]] | None:
+    if _is_constant(node) or isinstance(node, Var):
+        return [(node, _zero())]
+
+    if parts := _as_minus(node):
+        op = "sub"
+    elif parts := _as_product(node):
+        op = "prod"
+    elif parts := _as_quotient(node):
+        op = "quot"
+    elif u := _as_exp(node):
+        return [(One(), u)]
+    else:
+        return None
+
+    a, b = parts
+    sum_a = _as_sum_exps(a)
+    sum_b = _as_sum_exps(b)
+
+    if sum_a is None or sum_b is None:
+        return None
+
+    if op == "sub":
+        result = sum_a + [(_minus_nodes(_zero(), c), p) for c, p in sum_b]
+        return [pair for pair in result if not _is_zero(pair[0])]
+    if op == "prod":
+        return [
+            (_mul_nodes(n1, n2), _add_nodes(p1, p2))
+            for (n1, p1), (n2, p2) in product(sum_a, sum_b)
+        ]
+    if op == "quot" and len(sum_b) == 1:
+        n, m = sum_b[0]
+        return [(_div_nodes(c, n), _minus_nodes(p, m)) for c, p in sum_a]
+
+    return None
+
+
 # =============================================================================
 # Constants and zeros
 # =============================================================================
@@ -434,7 +497,7 @@ def _split_node(node: Node) -> tuple[Node, Node]:
     if (parts := _as_minus(node)) is not None:
         u, v = parts
         coeff_v, term_v = _split_node(v)
-        coeff_u, term_u = (_ln_node(One()), term_v) if _is_zero(u) else _split_node(u)
+        coeff_u, term_u = (_zero(), term_v) if _is_zero(u) else _split_node(u)
         if term_u == term_v:
             return _minus_nodes(coeff_u, coeff_v), term_u
     return (One(), node)
@@ -481,7 +544,7 @@ def _minus_nodes(u: Node, v: Node) -> Node:
 
 def _mul_nodes(u: Node, v: Node) -> Node:
     if _is_zero(u) or _is_zero(v):
-        return _ln_node(One())
+        return _zero()
 
     if u == One():
         return v
@@ -493,6 +556,6 @@ def _mul_nodes(u: Node, v: Node) -> Node:
 
 def _div_nodes(u: Node, v: Node) -> Node:
     if _is_zero(u):
-        return _ln_node(One())
+        return _zero()
 
     return _op_nodes(lg.divide, u, v)
