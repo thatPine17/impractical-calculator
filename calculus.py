@@ -135,6 +135,19 @@ def _integrate_rules(node: Node, *, depth: int = 0) -> Node | None:
             iu = _integrate_rules(u, depth=depth)
             return _mul_nodes(constant, iu) if iu is not None else None
 
+        case _ if (parts := _as_power_x(node)) is not None:
+            c, p = parts
+            if _count_nodes(p) == -1:
+                return _mul_nodes(c, _ln_node(Var()))
+            n_plus_one = _add_nodes(p, One())
+
+            return _mul_nodes(
+                c,
+                _div_nodes(
+                    _exp_node(_mul_nodes(n_plus_one, _ln_node(Var()))), n_plus_one
+                ),
+            )
+
         # variable * variable
         case _ if (parts := _as_product(node)) is not None:
             # u-substitution
@@ -180,7 +193,7 @@ def _integrate_rules(node: Node, *, depth: int = 0) -> Node | None:
                 dv = _diff_tree(v)
                 if _is_zero(dv):
                     return _mul_nodes(node, Var())
-                if _is_constant(dv):
+                if _is_constant(dv) and not _might_be_zero(dv):
                     return _div_nodes(_ln_node(v), dv)
             else:
                 return _integrate_rules(
@@ -192,7 +205,7 @@ def _integrate_rules(node: Node, *, depth: int = 0) -> Node | None:
         # e^(linear variable)
         case _ if (u := _as_exp(node)) is not None:
             du = _diff_tree(u)
-            if not _is_constant(du):
+            if not _is_constant(du) or _might_be_zero(du):
                 return None
             if _is_zero(du):
                 return _mul_nodes(node, Var())
@@ -201,7 +214,7 @@ def _integrate_rules(node: Node, *, depth: int = 0) -> Node | None:
         # ln(linear variable)
         case _ if (u := _as_ln(node)) is not None:
             du = _diff_tree(u)
-            if not _is_constant(du):
+            if not _is_constant(du) or _might_be_zero(du):
                 return None
             if _is_zero(du):
                 return _mul_nodes(node, Var())
@@ -416,6 +429,42 @@ def _as_sum_exps(node: Node) -> list[tuple[Node, Node]] | None:
     return None
 
 
+def _as_power_x(node: Node) -> tuple[Node, Node] | None:
+    if (power := _as_exp(node)) is not None and (
+        parts := _as_product(power)
+    ) is not None:
+        for c, ln_x in (parts, parts[::-1]):
+            if _is_constant(c) and _as_ln(ln_x) == Var():
+                return One(), c
+
+    match node:
+        case Var():
+            return One(), One()
+        case _ if _is_constant(node):
+            return node, _zero()
+
+        case _:
+            if parts := _as_product(node):
+                op = "prod"
+            elif parts := _as_quotient(node):
+                op = "quot"
+            else:
+                return None
+
+            a, b = _as_power_x(parts[0]), _as_power_x(parts[1])
+
+            if a is None or b is None:
+                return None
+
+            c_a, n_a = a
+            c_b, n_b = b
+
+            if op == "prod":
+                return _mul_nodes(c_a, c_b), _add_nodes(n_a, n_b)
+            elif op == "quot":
+                return _div_nodes(c_a, c_b), _minus_nodes(n_a, n_b)
+
+
 # =============================================================================
 # Constants and zeros
 # =============================================================================
@@ -468,6 +517,17 @@ def _count_nodes(node: Node) -> int | None:
 
 def _is_zero(node: Node):
     return _count_nodes(node) == 0
+
+
+def _might_be_zero(node: Node) -> bool:
+    """Only meaningful after _is_zero says no: could this constant still be a
+    cancellation we can't see, like i - i? Only a minus of two uncountable
+    things can be."""
+    if parts := _as_minus(node):
+        left, right = parts
+        return _count_nodes(left) is None and _count_nodes(right) is None
+
+    return False
 
 
 # =============================================================================
