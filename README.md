@@ -160,8 +160,12 @@ calc.solve(guess=3, target="x")  # 1.0, x^2 = x
 - Integration works by trying a few rules on the tree: constants, constant
   multiples, subtraction, `e^u`, `ln u` and `1/u` where `u` is linear,
   u-substitution for `a * f(u)` where `f` is one of those three and `a` is a
-  constant multiple of `u'`, and then integration by parts. Every integral in the
-  tests is checked by differentiating the answer back.
+  constant multiple of `u'`, and then integration by parts. If none of those
+  match, it tries rewriting the expression as a sum of `coefficient * e^power`
+  terms (products and quotients of exps become one exp with the powers added
+  or subtracted) and integrates each term. This is what lets it handle things
+  like `1/e^x` and `e^x * sin(x)`, which are exps in disguise. Every integral
+  in the tests is checked by differentiating the answer back.
 - Solving differentiates once and takes Newton steps until the guess stops
   moving, then plugs the answer back in to check it.
 
