@@ -158,7 +158,8 @@ calc.solve(guess=3, target="x")  # 1.0, x^2 = x
   `-`. It applies the product and quotient rules when it recognises a product or
   a quotient.
 - Integration works by trying a few rules on the tree: constants, constant
-  multiples, subtraction, `e^u`, `ln u` and `1/u` where `u` is linear,
+  multiples, subtraction, `e^u`, `ln u` and `1/u` where `u` is linear, `x^n`
+  for a constant `n` (so `x^2`, `sqrt(x)` and `1/x^2` all go through one rule),
   u-substitution for `a * f(u)` where `f` is one of those three and `a` is a
   constant multiple of `u'`, and then integration by parts. If none of those
   match, it tries rewriting the expression as a sum of `coefficient * e^power`
@@ -214,6 +215,16 @@ calc.solve(guess=3, target="x")  # 1.0, x^2 = x
   integrals, like `e^(x^2)`, have no elementary answer at all.
 - `1/x` integrates to `ln(x)`, so definite integrals only work where `x` is
   positive.
+- A definite integral that crosses a pole (like `integrate(-1, 1)` on `1/x^2`)
+  is not detected, and gives a wrong number. Only poles are the problem;
+  `x^n` itself is handled correctly on both sides of 0.
+- Dividing by a constant that can't be shown to be non-zero is refused rather
+  than risked, since it could be a hidden cancellation (two things that are
+  really the same value with opposite signs, like `i - i`, that a sloppier
+  check could divide by as if it were nonzero). This is why `sin(x) * sin(x)`,
+  `cos(x) * cos(x)` and `sin(x) * cos(x)` don't integrate: internally they are
+  built from `exp` and `ln`, and rewriting them as a sum of exponentials hits
+  exactly this kind of cancellation.
 - `solve` finds at most one root, and which one depends on the guess. It raises
   if the slope is 0, or if it hasn't converged after 50 steps, which doesn't
   prove there's no solution.
